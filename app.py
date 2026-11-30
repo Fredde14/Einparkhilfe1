@@ -226,7 +226,7 @@ if st.session_state.page == "home":
         st.session_state.parking_type = parking_type
         
         st.markdown("<br>", unsafe_allow_html=True)
-        if st.button("🚀 EINPARKHILFE STARTEN", use_container_width=True):
+        if st.button("🚀 EINPARKHILFE STARTEN", width="stretch"):
             st.session_state.page = "function"
             st.rerun()
         st.markdown('</div>', unsafe_allow_html=True)
@@ -256,11 +256,11 @@ elif st.session_state.page == "function":
     
     nav_col1, nav_col2 = st.columns([1, 1])
     with nav_col1:
-        if st.button("⬅️ Zurück zu den Fahrzeugeinstellungen", use_container_width=True):
+        if st.button("⬅️ Zurück zu den Fahrzeugeinstellungen", width="stretch"):
             st.session_state.page = "home"
             st.rerun()
     with nav_col2:
-        if st.button("🔄 Neues Manöver starten (Foto zurücksetzen)", use_container_width=True):
+        if st.button("🔄 Neues Manöver starten (Foto zurücksetzen)", width="stretch"):
             st.session_state.uploader_key += 1
             st.session_state.active_step = 1
             st.rerun()
@@ -309,7 +309,7 @@ elif st.session_state.page == "function":
             st.image(
                 annotated_img,
                 caption=f"Modell: {active_model} | Erkannte Autos: {cars_count}",
-                use_container_width=True
+                width="stretch"
             )
             
             min_req = st.session_state.car_length + 0.8
@@ -352,9 +352,10 @@ elif st.session_state.page == "function":
         
         guide_col1, guide_col2 = st.columns([0.9, 1.1], gap="large")
         
-        # Extrahiere erkannte Farben für die Anweisungen
-        car1_color = detected_cars[0]["color"] if len(detected_cars) >= 1 else "vordere"
-        car2_color = detected_cars[1]["color"] if len(detected_cars) >= 2 else "hintere"
+        car1_label = detected_cars[0]["color_label"] if len(detected_cars) >= 1 else "Vorderes KFZ"
+        car2_label = detected_cars[1]["color_label"] if len(detected_cars) >= 2 else "Hinteres KFZ"
+        car1_adj = detected_cars[0]["color_adj"] if len(detected_cars) >= 1 else "vorderen"
+        car2_adj = detected_cars[1]["color_adj"] if len(detected_cars) >= 2 else "hinteren"
         
         with guide_col1:
             st.markdown("### 🎛️ Manöver-Steuerung")
@@ -375,8 +376,8 @@ elif st.session_state.page == "function":
                     Erkannte Umgebungs-Farben
                 </div>
                 <div style="font-size: 0.95rem; color: #2d3748; line-height: 1.6;">
-                    🚗 <b>Links / Vorne:</b> {car1_color.capitalize()}s Auto<br>
-                    🚗 <b>Rechts / Hinten:</b> {car2_color.capitalize()}s Auto<br>
+                    🚗 <b>Links / Vorne:</b> Fahrzeug ({car1_label})<br>
+                    🚗 <b>Rechts / Hinten:</b> Fahrzeug ({car2_label})<br>
                     🎯 <b>Modus:</b> {st.session_state.parking_type}
                 </div>
             </div>
@@ -387,16 +388,16 @@ elif st.session_state.page == "function":
             
             if "Parallel" in st.session_state.parking_type:
                 steps_data = [
-                    ("1. Parallel ausrichten", f"Fahre langsam vor, bis dein Heck auf gleicher Höhe mit dem <b>{car1_color}en Auto</b> steht. Halte ca. 0,5 m Seitenabstand."),
+                    ("1. Parallel ausrichten", f"Fahre langsam vor, bis dein Heck auf gleicher Höhe mit dem <b>{car1_adj} Fahrzeug</b> steht. Halte ca. 0,5 m Seitenabstand."),
                     ("2. Voll einschlagen & zurücksetzen", "Lege den Rückwärtsgang ein, schlage das Lenkrad <b>voll nach rechts</b> ein und rolle langsam im 45°-Winkel in die Lücke."),
-                    ("3. Gegenlenken", f"Sobald deine Fahrzeugfront am Heck des <b>{car1_color}en Autos</b> vorbei ist, lenke <b>voll nach links</b> ein."),
-                    ("4. Geradeziehen & Abstand prüfen", f"Rolle langsam weiter, bis du parallel zum Bordstein stehst und der Abstand zum <b>{car2_color}en Auto</b> optimal passt.")
+                    ("3. Gegenlenken", f"Sobald deine Fahrzeugfront am Heck des <b>{car1_adj} Fahrzeugs</b> vorbei ist, lenke <b>voll nach links</b> ein."),
+                    ("4. Geradeziehen & Abstand prüfen", f"Rolle langsam weiter, bis du parallel zum Bordstein stehst und der Abstand zum <b>{car2_adj} Fahrzeug</b> optimal passt.")
                 ]
             else:
                 steps_data = [
-                    ("1. Position vor der Lücke", f"Fahre im 90°-Winkel bis kurz hinter das <b>{car1_color}e Auto</b> vor, sodass dein Heck zur Lückenmitte zeigt."),
+                    ("1. Position vor der Lücke", f"Fahre im 90°-Winkel bis kurz hinter das <b>{car1_adj} Fahrzeug</b> vor, sodass dein Heck zur Lückenmitte zeigt."),
                     ("2. Rückwärts einlenken", "Rückwärtsgang einlegen, Lenkrad voll in Richtung Lücke einschlagen und langsam anrollen."),
-                    ("3. Fahrzeug zentrieren", f"Sobald du parallel neben dem <b>{car1_color}en Auto</b> stehst, Lenkrad komplett gerade stellen."),
+                    ("3. Fahrzeug zentrieren", f"Sobald du parallel neben dem <b>{car1_adj} Fahrzeug</b> stehst, Lenkrad komplett gerade stellen."),
                     ("4. Endposition erreichen", "Gerade zurücksetzen, bis die Fahrzeugfront bündig abschließt, und sichern.")
                 ]
                 
