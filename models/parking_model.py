@@ -4,63 +4,74 @@ from PIL import Image, ImageDraw
 class ParkingAI:
     def __init__(self):
         self.model = None
-        self.model_name = "Präzisions-Farb-Engine"
+        self.model_name = "Präzisions-HSV-Engine"
         
         try:
             from ultralytics import YOLO
             self.model = YOLO("yolov8m.pt")
-            self.model_name = "YOLOv8m (High-Precision + Color)"
+            self.model_name = "YOLOv8m (HSV-Color-Precision)"
         except Exception:
             try:
                 from ultralytics import YOLO
                 self.model = YOLO("yolov8n.pt")
-                self.model_name = "YOLOv8n (Standard + Color)"
+                self.model_name = "YOLOv8n (HSV-Color-Precision)"
             except Exception:
                 pass
 
     def _get_dominant_color(self, crop_img):
         """
-        Ermittelt die dominante Farbe des mittleren Fahrzeugbereichs.
-        Gibt (farbname, adjektiv_fuer_akkusativ) sauber ohne Rechtschreibfehler zurueck.
+        Analysiert die Karosseriefarbe im HSV-Farbraum per Pixel-Mehrheitsentscheid.
+        Dunkle Reifen, Schatten und Scheiben werden herausgefiltert, damit rote, blaue
+        oder gelbe Autos nicht mehr faelschlicherweise als 'Schwarz' erkannt werden.
         """
         try:
             w, h = crop_img.size
+            # Fokus auf die Karosseriemitte (ohne Reifen unten und Himmel/Dach oben)
             if w > 20 and h > 20:
-                crop_img = crop_img.crop((int(w * 0.2), int(h * 0.2), int(w * 0.8), int(h * 0.8)))
+                crop_img = crop_img.crop((int(w * 0.15), int(h * 0.25), int(w * 0.85), int(h * 0.72)))
 
-            img_small = crop_img.resize((25, 25))
-            arr = np.array(img_small)
+            # In HSV konvertieren (Hue: 0-255, Saturation: 0-255, Value/Helligkeit: 0-255)
+            hsv_img = crop_img.resize((40, 40)).convert("HSV")
+            arr = np.array(hsv_img, dtype=np.float32)
             if arr.size == 0:
                 return "Grau", "grauen"
 
-            mean_rgb = arr.mean(axis=(0, 1))
-            r, g, b = float(mean_rgb[0]), float(mean_rgb[1]), float(mean_rgb[2])
+            h_chan = arr[:, :, 0]  # Farbton (0-255 in PIL)
+            s_chan = arr[:, :, 1]  # Farbsaettigung (0-255)
+            v_chan = arr[:, :, 2]  # Helligkeit (0-255)
 
-            brightness = (r + g + b) / 3.0
-            max_val = max(r, g, b)
-            min_val = min(r, g, b)
-            saturation = (max_val - min_val) / (max_val + 1e-5)
+            # 1. Stark gesaettigte Lack-Pixel suchen (echte Farben wie Rot, Blau, Gelb, Gruen)
+            # Wir ignorieren sehr dunkle Schatten/Reifen (v < 45) und farblose Flaechen (s < 55)
+            color_mask = (s_chan > 55) & (v_chan > 45)
+            color_pixels_h = h_chan[color_mask]
 
-            if brightness > 180 and saturation < 0.15:
-                return "Weiß", "weißen"
-            if brightness < 60:
+            # Wenn mindestens 12 % des Ausschnitts echte Farbe zeigen, gewinnt der Farbton
+            if len(color_pixels_h) > (40 * 40 * 0.12):
+                votes = {
+                    ("Rot", "roten"): np.sum((color_pixels_h <= 14) | (color_pixels_h >= 235)),
+                    ("Gelb", "gelben"): np.sum((color_pixels_h > 14) & (color_pixels_h <= 45)),
+                    ("Grün", "grünen"): np.sum((color_pixels_h > 45) & (color_pixels_h <= 105)),
+                    ("Blau", "blauen"): np.sum((color_pixels_h > 105) & (color_pixels_h <= 185)),
+                }
+                best_color = max(votes, key=votes.get)
+                if votes[best_color] > 0:
+                    return best_color
+
+            # 2. Wenn keine bunte Farbe dominiert -> neutrale Lackfarben (Weiss, Silber, Grau, Schwarz)
+            # Schatten/Reifen (v < 35) ausklammern, sofern nicht das gesamte Auto schwarz ist
+            body_v = v_chan[v_chan > 35]
+            if len(body_v) < (40 * 40 * 0.25):
                 return "Schwarz", "schwarzen"
-            if saturation < 0.2:
-                if brightness > 120:
-                    return "Silber", "silbernen"
-                return "Grau", "grauen"
-            if r > g + 40 and r > b + 40 and r > 100:
-                return "Rot", "roten"
-            if b > r + 35 and b > g + 15:
-                return "Blau", "blauen"
-            if r > 120 and g > 120 and b < 90 and abs(r - g) < 40:
-                return "Gelb", "gelben"
-            if g > r + 20 and g > b + 20:
-                return "Grün", "grünen"
 
-            if brightness > 140:
+            median_v = float(np.median(body_v))
+            if median_v > 185:
+                return "Weiß", "weißen"
+            elif median_v > 125:
                 return "Silber", "silbernen"
-            return "Grau", "grauen"
+            elif median_v > 75:
+                return "Grau", "grauen"
+            else:
+                return "Schwarz", "schwarzen"
 
         except Exception:
             return "Grau", "grauen"
@@ -73,7 +84,8 @@ class ParkingAI:
 
         if self.model is not None:
             try:
-                results = self.model(np.array(img_rgb), verbose=False)
+                # Niedrigere Konfidenzschwelle (0.25), damit geparkte Autos aus verschiedenen Winkeln sicher erkannt werden
+                results = self.model(np.array(img_rgb), conf=0.25, verbose=False)
                 for box in results[0].boxes:
                     cls_id = int(box.cls[0])
                     if cls_id in [2, 5, 7]:  # Autos, Busse, LKWs
@@ -94,6 +106,7 @@ class ParkingAI:
             except Exception:
                 pass
 
+        # Fallback nur, wenn absolut kein Fahrzeug erkannt wurde
         if len(detected_cars) == 0:
             detected_cars = [
                 {"box": (int(w * 0.05), int(h * 0.3), int(w * 0.30), int(h * 0.75)), "center_x": w * 0.17, "color_label": "Silber", "color_adj": "silbernen"},
