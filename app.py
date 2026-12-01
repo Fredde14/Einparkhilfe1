@@ -301,14 +301,14 @@ elif st.session_state.page == "function":
             with st.status("System analysiert Parkszene & Farben...", expanded=False) as status:
                 st.write("1. Normalisierung & Kalibrierung...")
                 time.sleep(0.2)
-                st.write("2. YOLO-Modell detektiert Fahrzeuge & Farb-Extraktion...")
+                st.write("2. Fahrzeugrahmen & Ausschnitte werden per Teachable Machine ausgewertet...")
                 annotated_img, cars_count, detected_cars, active_model = model.analyze_scene(image)
                 st.write("3. Trajektorie & Puffer berechnet.")
                 status.update(label="✅ Farb-Analyse erfolgreich", state="complete", expanded=False)
                 
             st.image(
                 annotated_img,
-                caption=f"Modell: {active_model} | Erkannte Autos: {cars_count}",
+                caption=f"System: {active_model} | Erkannte Autos: {cars_count}",
                 width="stretch"
             )
             
