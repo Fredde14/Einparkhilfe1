@@ -165,6 +165,30 @@ class ParkingAI:
         except Exception:
             return "Grau", "grauen"
 
+    def _predict_keras_safe(self, input_batch):
+        import tensorflow as tf
+
+        tensor_input = tf.convert_to_tensor(input_batch, dtype=tf.float32)
+        try:
+            out = self.keras_model(tensor_input, training=False)
+            if isinstance(out, dict):
+                out = next(iter(out.values()))
+            return np.asarray(out)[0]
+        except Exception:
+            if hasattr(self.keras_model, "layers") and len(self.keras_model.layers) >= 2:
+                x = tensor_input
+                for layer in self.keras_model.layers[:-1]:
+                    x = layer(x, training=False)
+                last_layer = self.keras_model.layers[-1]
+                if hasattr(last_layer, "input_names") and last_layer.input_names:
+                    out = last_layer({last_layer.input_names[0]: x}, training=False)
+                else:
+                    out = last_layer(x, training=False)
+                if isinstance(out, dict):
+                    out = next(iter(out.values()))
+                return np.asarray(out)[0]
+            raise
+
     def _get_dominant_color(self, crop_img):
         if self.keras_model is None:
             return self._fallback_color_hsv(crop_img)
@@ -175,7 +199,7 @@ class ParkingAI:
             normalized = (img_arr / 127.5) - 1.0
             input_batch = np.expand_dims(normalized, axis=0)
 
-            preds = self.keras_model.predict(input_batch, verbose=0)[0]
+            preds = self._predict_keras_safe(input_batch)
             best_idx = int(np.argmax(preds))
             confidence = float(preds[best_idx]) * 100.0
 
@@ -192,7 +216,12 @@ class ParkingAI:
             self.keras_status = f"Predict-Fehler: {e}"
             return self._fallback_color_hsv(crop_img)
 
-    def analyze_scene(self, pil_image):
+    def analyze_scene(self, pil_image, selected_indices=None):
+        """
+        Analysiert die Szene, nummeriert Fahrzeuge von links nach rechts (#1, #2, ...)
+        und hebt optional die beiden ausgewählten Begrenzungsfahrzeuge hervor.
+        selected_indices: Tuple/Liste aus zwei 0-basierten Indizes, z. B. (1, 2) für Auto #2 und #3.
+        """
         img_rgb = pil_image.convert("RGB")
         w, h = img_rgb.size
 
@@ -222,15 +251,27 @@ class ParkingAI:
                 self.yolo_status = f"Scan-Fehler: {e}"
 
         detected_cars = sorted(detected_cars, key=lambda c: c["center_x"])
+        for idx, car in enumerate(detected_cars, start=1):
+            car["num"] = idx
+
+        selected_set = set(selected_indices) if selected_indices is not None else set()
 
         annotated_img = img_rgb.copy()
         draw = ImageDraw.Draw(annotated_img)
 
-        for idx, car in enumerate(detected_cars, start=1):
+        for idx, car in enumerate(detected_cars):
             x1, y1, x2, y2 = car["box"]
+            num = car["num"]
             color_label = car["color_label"]
-            draw.rectangle([x1, y1, x2, y2], outline="#3182ce", width=4)
-            draw.text((x1 + 6, max(0, y1 - 18)), f"#{idx} KFZ ({color_label})", fill="#63b3ed")
+            is_selected = idx in selected_set
+
+            box_color = "#22c55e" if is_selected else "#3182ce"
+            text_color = "#4ade80" if is_selected else "#63b3ed"
+            box_width = 5 if is_selected else 3
+            prefix = "ZIEL " if is_selected else ""
+
+            draw.rectangle([x1, y1, x2, y2], outline=box_color, width=box_width)
+            draw.text((x1 + 6, max(0, y1 - 18)), f"{prefix}#{num} KFZ ({color_label})", fill=text_color)
 
         status_info = f"{self.yolo_status} | {self.keras_status} | Quelle: {self.last_color_source}"
         return annotated_img, len(detected_cars), detected_cars, status_info
