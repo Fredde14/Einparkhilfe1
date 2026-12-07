@@ -7,7 +7,6 @@ from PIL import Image
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from models.parking_model import load_parking_model
 
-# --- SEITEN-KONFIGURATION ---
 st.set_page_config(
     page_title="KI Parkassistent | Smart Parking Guide",
     page_icon="🛡️",
@@ -15,7 +14,6 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
-# --- HOCHWERTIGES CUSTOM CSS (EDLES BLAU & VERLÄUFE) ---
 st.markdown("""
 <style>
     .main {
@@ -80,7 +78,6 @@ st.markdown("""
     }
     .step-active { color: #3182ce; border-bottom: 2px solid #3182ce; padding-bottom: 2px; }
     .step-inactive { color: #a0aec0; }
-    
     .metric-grid {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
@@ -108,7 +105,6 @@ st.markdown("""
         font-weight: 800;
         color: #ffffff;
     }
-
     .step-tile {
         background: #f8fafc;
         border: 1px solid #cbd5e1;
@@ -135,7 +131,6 @@ st.markdown("""
         color: #2d3748;
         line-height: 1.45;
     }
-
     .parking-sim-box {
         background: linear-gradient(135deg, #ebf8ff 0%, #e2e8f0 100%);
         border: 2px dashed #3182ce;
@@ -164,7 +159,6 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# --- SESSION STATE INITIALISIERUNG ---
 if "page" not in st.session_state:
     st.session_state.page = "home"
 if "car_length" not in st.session_state:
@@ -178,7 +172,6 @@ if "uploader_key" not in st.session_state:
 if "active_step" not in st.session_state:
     st.session_state.active_step = 1
 
-# --- APP HEADER & LOGO ---
 st.markdown("""
 <div class="app-header">
     <div>
@@ -193,20 +186,16 @@ st.markdown("""
 
 model = load_parking_model()
 
-# ==============================================================================
-# 1. HOMEBILDSCHIRM (Fahrzeug- & Park-Einstellungen)
-# ==============================================================================
 if st.session_state.page == "home":
     st.markdown('<div class="workflow-stepper"><span class="step-active">1. Fahrzeugdaten eingeben</span> <span class="step-inactive">→ 2. Foto & Maße → 3. Live-Anleitung</span></div>', unsafe_allow_html=True)
-    
     col_main, col_preview = st.columns([1.2, 0.8], gap="large")
-    
+
     with col_main:
         st.markdown('<div class="custom-card">', unsafe_allow_html=True)
         st.subheader("⚙️ Fahrzeug- & Park-Einstellungen")
         st.write("Lege hier die Abmessungen deines Autos fest. Diese Daten bleiben für die gesamte Sitzung gespeichert.")
         st.markdown("---")
-        
+
         car_length = st.slider(
             "📐 Autolänge (in Metern):",
             min_value=2.5, max_value=6.0, value=float(st.session_state.car_length), step=0.1
@@ -220,11 +209,11 @@ if st.session_state.page == "home":
             ["Längseinparken (Parallel)", "Querseinparken (Senkrecht)"],
             index=0 if "Parallel" in st.session_state.parking_type else 1
         )
-        
+
         st.session_state.car_length = car_length
         st.session_state.car_width = car_width
         st.session_state.parking_type = parking_type
-        
+
         st.markdown("<br>", unsafe_allow_html=True)
         if st.button("🚀 EINPARKHILFE STARTEN", width="stretch"):
             st.session_state.page = "function"
@@ -248,12 +237,9 @@ if st.session_state.page == "home":
         """)
         st.markdown('</div>', unsafe_allow_html=True)
 
-# ==============================================================================
-# 2. & 3. FUNKTIONSBILDSCHIRM (Upload, Maße & Farb-Anweisungen)
-# ==============================================================================
 elif st.session_state.page == "function":
     st.markdown('<div class="workflow-stepper"><span class="step-inactive">1. Fahrzeugdaten</span> → <span class="step-active">2. Foto & Maße → 3. Live-Anleitung</span></div>', unsafe_allow_html=True)
-    
+
     nav_col1, nav_col2 = st.columns([1, 1])
     with nav_col1:
         if st.button("⬅️ Zurück zu den Fahrzeugeinstellungen", width="stretch"):
@@ -264,23 +250,22 @@ elif st.session_state.page == "function":
             st.session_state.uploader_key += 1
             st.session_state.active_step = 1
             st.rerun()
-        
+
     col_upload, col_result = st.columns([1, 1], gap="large")
-    
+
     with col_upload:
         st.markdown('<div class="custom-card">', unsafe_allow_html=True)
         st.subheader("📸 1. Foto & Referenz-Eingabe")
         st.info("📏 **Aufnahme-Protokoll:** Fotografiere die Parklücke idealerweise aus ca. **5 Metern Entfernung**, damit die KI die Autos und deren Farben optimal erfassen kann.")
-        
+
         uploaded_file = st.file_uploader(
             "Wähle eine Bilddatei aus...",
             type=["jpg", "jpeg", "png"],
             key=f"uploader_{st.session_state.uploader_key}"
         )
-        
+
         if uploaded_file is not None:
             image = Image.open(uploaded_file)
-            
             st.markdown("#### 📐 Gemessene / Geschätzte Lückenlänge")
             manual_gap_size = st.slider(
                 "Länge der Parklücke in Metern:",
@@ -290,13 +275,12 @@ elif st.session_state.page == "function":
         else:
             manual_gap_size = 5.5
             st.warning("Warte auf Foto-Upload...")
-        
         st.markdown('</div>', unsafe_allow_html=True)
-        
+
     with col_result:
         st.markdown('<div class="custom-card">', unsafe_allow_html=True)
         st.subheader("🔍 2. KI-Szenen- & Farbanalyse")
-        
+
         if uploaded_file is not None:
             with st.status("System analysiert Parkszene & Farben...", expanded=False) as status:
                 st.write("1. Normalisierung & Kalibrierung...")
@@ -305,12 +289,8 @@ elif st.session_state.page == "function":
                 annotated_img, cars_count, detected_cars, active_model = model.analyze_scene(image)
                 st.write("3. Trajektorie & Puffer berechnet.")
                 status.update(label="✅ Analyse abgeschlossen", state="complete", expanded=False)
-                
-            st.image(
-                annotated_img,
-                caption=f"Erkannte Autos: {cars_count}",
-                width="stretch"
-            )
+
+            st.image(annotated_img, caption=f"Erkannte Autos: {cars_count}", width="stretch")
             st.caption(f"Systemstatus: {active_model}")
 
             if cars_count == 0:
@@ -318,10 +298,10 @@ elif st.session_state.page == "function":
                     "Es wurden keine Autos erkannt. Prüfe das Foto (ca. 5 m Abstand, Fahrzeuge klar sichtbar) "
                     "oder kontrolliere oben im Systemstatus, ob YOLOv8 geladen wurde."
                 )
-            
+
             min_req = st.session_state.car_length + 0.8
             buffer_space = max(0.0, manual_gap_size - st.session_state.car_length)
-            
+
             st.markdown(f"""
             <div class="metric-grid">
                 <div class="metric-box">
@@ -338,7 +318,7 @@ elif st.session_state.page == "function":
                 </div>
             </div>
             """, unsafe_allow_html=True)
-            
+
             if manual_gap_size >= min_req:
                 st.success(f"✅ **PASST KOMFORTABEL!** Du hast **{buffer_space:.1f} m** Sicherheits-Spielraum.")
             elif manual_gap_size >= st.session_state.car_length + 0.3:
@@ -347,11 +327,71 @@ elif st.session_state.page == "function":
                 st.error(f"❌ **ZU ENG!** Dein Fahrzeug benötigt mind. **{min_req:.1f} m**.")
         else:
             st.info("Bitte zuerst links ein Foto hochladen, um den Scan zu starten.")
-            
         st.markdown('</div>', unsafe_allow_html=True)
 
-    # ==========================================================================
-    # 3. INTERAKTIVER COCKPIT-GUIDE (Mit dynamischen Autofarben)
-    # ==========================================================================
     if uploaded_file is not None:
-        st.markdown('<div class="custom
+        st.markdown('<div class="custom-card">', unsafe_allow_html=True)
+        st.subheader("🧭 3. Interaktiver Cockpit-Einpark-Guide")
+
+        guide_col1, guide_col2 = st.columns([0.9, 1.1], gap="large")
+
+        car1_label = detected_cars[0]["color_label"] if len(detected_cars) >= 1 else "Nicht erkannt"
+        car2_label = detected_cars[1]["color_label"] if len(detected_cars) >= 2 else "Nicht erkannt"
+        car1_adj = detected_cars[0]["color_adj"] if len(detected_cars) >= 1 else "vorderen"
+        car2_adj = detected_cars[1]["color_adj"] if len(detected_cars) >= 2 else "hinteren"
+
+        with guide_col1:
+            st.markdown("### 🎛️ Manöver-Steuerung")
+            st.write("Wähle den aktuellen Schritt während des Einparkens aus:")
+
+            step_choice = st.radio(
+                "Aktiver Manöver-Schritt:",
+                options=[1, 2, 3, 4],
+                format_func=lambda x: f"Schritt {x} aktivieren",
+                index=st.session_state.active_step - 1,
+                horizontal=True
+            )
+            st.session_state.active_step = step_choice
+
+            st.markdown(f"""
+            <div class="parking-sim-box">
+                <div style="font-weight: 800; color: #1a365d; font-size: 1.1rem; margin-bottom: 6px;">
+                    Erkannte Umgebungs-Farben
+                </div>
+                <div style="font-size: 0.95rem; color: #2d3748; line-height: 1.6;">
+                    🚗 <b>Links / Vorne:</b> {car1_label}<br>
+                    🚗 <b>Rechts / Hinten:</b> {car2_label}<br>
+                    🎯 <b>Modus:</b> {st.session_state.parking_type}
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+
+        with guide_col2:
+            st.markdown("### 📋 Live-Anweisungen (Farbbasiert)")
+
+            if "Parallel" in st.session_state.parking_type:
+                steps_data = [
+                    ("1. Parallel ausrichten", f"Fahre langsam vor, bis dein Heck auf gleicher Höhe mit dem <b>{car1_adj} Fahrzeug</b> steht. Halte ca. 0,5 m Seitenabstand."),
+                    ("2. Voll einschlagen & zurücksetzen", "Lege den Rückwärtsgang ein, schlage das Lenkrad <b>voll nach rechts</b> ein und rolle langsam im 45°-Winkel in die Lücke."),
+                    ("3. Gegenlenken", f"Sobald deine Fahrzeugfront am Heck des <b>{car1_adj} Fahrzeugs</b> vorbei ist, lenke <b>voll nach links</b> ein."),
+                    ("4. Geradeziehen & Abstand prüfen", f"Rolle langsam weiter, bis du parallel zum Bordstein stehst und der Abstand zum <b>{car2_adj} Fahrzeug</b> optimal passt.")
+                ]
+            else:
+                steps_data = [
+                    ("1. Position vor der Lücke", f"Fahre im 90°-Winkel bis kurz hinter das <b>{car1_adj} Fahrzeug</b> vor, sodass dein Heck zur Lückenmitte zeigt."),
+                    ("2. Rückwärts einlenken", "Rückwärtsgang einlegen, Lenkrad voll in Richtung Lücke einschlagen und langsam anrollen."),
+                    ("3. Fahrzeug zentrieren", f"Sobald du parallel neben dem <b>{car1_adj} Fahrzeug</b> stehst, Lenkrad komplett gerade stellen."),
+                    ("4. Endposition erreichen", "Gerade zurücksetzen, bis die Fahrzeugfront bündig abschließt, und sichern.")
+                ]
+
+            for idx, (title, desc) in enumerate(steps_data, start=1):
+                active_class = "step-tile step-tile-active" if idx == st.session_state.active_step else "step-tile"
+                badge = " 🟢 AKTIV" if idx == st.session_state.active_step else ""
+                st.markdown(f"""
+                <div class="{active_class}">
+                    <div class="step-tile-title">{title}{badge}</div>
+                    <div class="step-tile-desc">{desc}</div>
+                </div>
+                """, unsafe_allow_html=True)
+
+        st.markdown('</div>', unsafe_allow_html=True)
