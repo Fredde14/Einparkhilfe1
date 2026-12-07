@@ -6,7 +6,6 @@ from PIL import Image, ImageDraw
 class ParkingAI:
     def __init__(self):
         self.model = None
-        self.model_name = "YOLOv8 + Teachable Machine (.h5)"
         self.yolo_status = "Nicht geladen"
 
         self.keras_model = None
@@ -14,20 +13,7 @@ class ParkingAI:
         self.keras_status = "Nicht geladen"
         self.last_color_source = "Noch keine Analyse"
 
-        # 1. Vortrainiertes YOLO-Modell für Fahrzeugerkennung & Ausschnitt laden
-        try:
-            from ultralytics import YOLO
-            self.model = YOLO("yolov8m.pt")
-            self.yolo_status = "YOLOv8m aktiv"
-        except Exception:
-            try:
-                from ultralytics import YOLO
-                self.model = YOLO("yolov8n.pt")
-                self.yolo_status = "YOLOv8n aktiv"
-            except Exception as e:
-                self.yolo_status = f"YOLO-Fehler: {e}"
-
-        # 2. Selbsttrainiertes Keras-(.h5)-Modell für die Farberkennung laden
+        self._load_yolo_model()
         self._load_keras_model()
         self.model_name = f"{self.yolo_status} | {self.keras_status}"
 
@@ -40,6 +26,21 @@ class ParkingAI:
             if os.path.exists(rel_path):
                 return rel_path
         return None
+
+    def _load_yolo_model(self):
+        try:
+            from ultralytics import YOLO
+            # Erst yolov8n.pt (schnell & stabil auf Cloud), sonst yolov8m.pt
+            for weights in ["yolov8n.pt", "yolov8m.pt"]:
+                try:
+                    self.model = YOLO(weights)
+                    self.yolo_status = f"{weights} aktiv"
+                    return
+                except Exception:
+                    continue
+            self.yolo_status = "YOLO-Gewichte konnten nicht geladen werden"
+        except Exception as e:
+            self.yolo_status = f"YOLO-Importfehler: {e}"
 
     def _load_keras_model(self):
         model_path = self._find_file([
@@ -106,7 +107,6 @@ class ParkingAI:
         return mapping.get(lower, f"{lower}en")
 
     def _fallback_color_hsv(self, crop_img):
-        """HSV-Pixel-Voting als Ersatz, wenn Keras nicht verfügbar ist."""
         self.last_color_source = "HSV-Fallback"
         try:
             w, h = crop_img.size
@@ -153,7 +153,6 @@ class ParkingAI:
             return "Grau", "grauen"
 
     def _get_dominant_color(self, crop_img):
-        """Bestimmt die Farbe des Fahrzeug-Ausschnitts mit dem Teachable-Machine-.h5-Modell."""
         if self.keras_model is None:
             return self._fallback_color_hsv(crop_img)
 
@@ -188,15 +187,17 @@ class ParkingAI:
 
         if self.model is not None:
             try:
-                results = self.model(np.array(img_rgb), conf=0.25, verbose=False)
+                # imgsz=1280 & conf=0.15 helfen, Autos auch auf großen/übersichtlichen Bildern zu finden
+                results = self.model(np.array(img_rgb), imgsz=1280, conf=0.15, verbose=False)
                 for box in results[0].boxes:
                     cls_id = int(box.cls[0])
-                    if cls_id in [2, 5, 7]:  # Autos, Busse, LKWs
+                    # 2 = car, 3 = motorcycle, 5 = bus, 7 = truck
+                    if cls_id in [2, 3, 5, 7]:
                         x1, y1, x2, y2 = box.xyxy[0].tolist()
                         x1, y1 = max(0, int(x1)), max(0, int(y1))
                         x2, y2 = min(w, int(x2)), min(h, int(y2))
 
-                        if x2 > x1 + 10 and y2 > y1 + 10:
+                        if x2 > x1 + 15 and y2 > y1 + 15:
                             crop = img_rgb.crop((x1, y1, x2, y2))
                             color_label, color_adj = self._get_dominant_color(crop)
 
@@ -214,11 +215,11 @@ class ParkingAI:
         annotated_img = img_rgb.copy()
         draw = ImageDraw.Draw(annotated_img)
 
-        for car in detected_cars:
+        for idx, car in enumerate(detected_cars, start=1):
             x1, y1, x2, y2 = car["box"]
             color_label = car["color_label"]
-            draw.rectangle([x1, y1, x2, y2], outline="#3182ce", width=3)
-            draw.text((x1 + 5, max(0, y1 - 15)), f"KFZ ({color_label})", fill="#63b3ed")
+            draw.rectangle([x1, y1, x2, y2], outline="#3182ce", width=4)
+            draw.text((x1 + 6, max(0, y1 - 18)), f"#{idx} KFZ ({color_label})", fill="#63b3ed")
 
         status_info = f"{self.yolo_status} | {self.keras_status} | Quelle: {self.last_color_source}"
         return annotated_img, len(detected_cars), detected_cars, status_info
