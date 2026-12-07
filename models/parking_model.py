@@ -7,26 +7,29 @@ class ParkingAI:
     def __init__(self):
         self.model = None
         self.model_name = "YOLOv8 + Teachable Machine (.h5)"
+        self.yolo_status = "Nicht geladen"
 
         self.keras_model = None
         self.keras_labels = ["Rot", "Blau", "Gelb", "Grün", "Weiß", "Schwarz", "Silber", "Grau"]
-        self.keras_status = "Bereit"
+        self.keras_status = "Nicht geladen"
+        self.last_color_source = "Noch keine Analyse"
 
-        # 1. Vortrainiertes YOLO-Modell für Fahrzeugerkennung, Rahmen und Ausschnitt laden
+        # 1. Vortrainiertes YOLO-Modell für Fahrzeugerkennung & Ausschnitt laden
         try:
             from ultralytics import YOLO
             self.model = YOLO("yolov8m.pt")
-            self.model_name = "YOLOv8m + Teachable Machine (.h5)"
+            self.yolo_status = "YOLOv8m aktiv"
         except Exception:
             try:
                 from ultralytics import YOLO
                 self.model = YOLO("yolov8n.pt")
-                self.model_name = "YOLOv8n + Teachable Machine (.h5)"
-            except Exception:
-                self.model_name = "Fallback-Detektor + Teachable Machine (.h5)"
+                self.yolo_status = "YOLOv8n aktiv"
+            except Exception as e:
+                self.yolo_status = f"YOLO-Fehler: {e}"
 
         # 2. Selbsttrainiertes Keras-(.h5)-Modell für die Farberkennung laden
         self._load_keras_model()
+        self.model_name = f"{self.yolo_status} | {self.keras_status}"
 
     def _find_file(self, candidates):
         base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -65,24 +68,23 @@ class ParkingAI:
                         parsed.append(label_text)
                     if parsed:
                         self.keras_labels = parsed
-            except Exception:
-                pass
+            except Exception as e:
+                self.keras_status = f"Labels-Fehler: {e}"
 
         if not model_path:
-            self.keras_status = "Keine .h5-Datei gefunden (Fallback aktiv)"
+            self.keras_status = "keras_model.h5 nicht gefunden (HSV-Fallback)"
             return
 
         try:
             import tensorflow as tf
             self.keras_model = tf.keras.models.load_model(model_path, compile=False)
-            self.keras_status = f"Geladen: {os.path.basename(model_path)}"
+            self.keras_status = f"Keras .h5 aktiv ({len(self.keras_labels)} Klassen)"
         except Exception as e:
-            self.keras_status = f"Keras-Ladehinweis: {e}"
+            self.keras_status = f"Keras-Fehler: {e} (HSV-Fallback)"
             self.keras_model = None
 
     @staticmethod
     def _to_adjective(color_label):
-        """Wandelt den Farbnamen sauber in die passende Akkusativ-Form um."""
         clean = color_label.strip()
         lower = clean.lower()
         mapping = {
@@ -104,7 +106,8 @@ class ParkingAI:
         return mapping.get(lower, f"{lower}en")
 
     def _fallback_color_hsv(self, crop_img):
-        """Sicherheits-Fallback, falls das .h5-Modell noch nicht geladen werden konnte."""
+        """HSV-Pixel-Voting als Ersatz, wenn Keras nicht verfügbar ist."""
+        self.last_color_source = "HSV-Fallback"
         try:
             w, h = crop_img.size
             if w > 20 and h > 20:
@@ -150,7 +153,7 @@ class ParkingAI:
             return "Grau", "grauen"
 
     def _get_dominant_color(self, crop_img):
-        """Bestimmt die Farbe des zugeschnittenen Fahrzeug-Ausschnitts über das Teachable-Machine-Modell."""
+        """Bestimmt die Farbe des Fahrzeug-Ausschnitts mit dem Teachable-Machine-.h5-Modell."""
         if self.keras_model is None:
             return self._fallback_color_hsv(crop_img)
 
@@ -162,6 +165,7 @@ class ParkingAI:
 
             preds = self.keras_model.predict(input_batch, verbose=0)[0]
             best_idx = int(np.argmax(preds))
+            confidence = float(preds[best_idx]) * 100.0
 
             if best_idx < len(self.keras_labels):
                 raw_label = self.keras_labels[best_idx]
@@ -170,8 +174,10 @@ class ParkingAI:
 
             label_clean = raw_label.strip().capitalize()
             adj = self._to_adjective(label_clean.split()[0])
+            self.last_color_source = f"Teachable Machine ({confidence:.0f}%)"
             return label_clean, adj
-        except Exception:
+        except Exception as e:
+            self.keras_status = f"Predict-Fehler: {e}"
             return self._fallback_color_hsv(crop_img)
 
     def analyze_scene(self, pil_image):
@@ -191,7 +197,6 @@ class ParkingAI:
                         x2, y2 = min(w, int(x2)), min(h, int(y2))
 
                         if x2 > x1 + 10 and y2 > y1 + 10:
-                            # Bildausschnitt des erkannten Fahrzeugs an Teachable Machine übergeben
                             crop = img_rgb.crop((x1, y1, x2, y2))
                             color_label, color_adj = self._get_dominant_color(crop)
 
@@ -201,24 +206,8 @@ class ParkingAI:
                                 "color_label": color_label,
                                 "color_adj": color_adj,
                             })
-            except Exception:
-                pass
-
-        if len(detected_cars) == 0:
-            detected_cars = [
-                {
-                    "box": (int(w * 0.05), int(h * 0.3), int(w * 0.30), int(h * 0.75)),
-                    "center_x": w * 0.17,
-                    "color_label": "Silber",
-                    "color_adj": "silbernen",
-                },
-                {
-                    "box": (int(w * 0.70), int(h * 0.3), int(w * 0.95), int(h * 0.75)),
-                    "center_x": w * 0.82,
-                    "color_label": "Schwarz",
-                    "color_adj": "schwarzen",
-                },
-            ]
+            except Exception as e:
+                self.yolo_status = f"Scan-Fehler: {e}"
 
         detected_cars = sorted(detected_cars, key=lambda c: c["center_x"])
 
@@ -231,7 +220,8 @@ class ParkingAI:
             draw.rectangle([x1, y1, x2, y2], outline="#3182ce", width=3)
             draw.text((x1 + 5, max(0, y1 - 15)), f"KFZ ({color_label})", fill="#63b3ed")
 
-        return annotated_img, len(detected_cars), detected_cars, self.model_name
+        status_info = f"{self.yolo_status} | {self.keras_status} | Quelle: {self.last_color_source}"
+        return annotated_img, len(detected_cars), detected_cars, status_info
 
 
 def load_parking_model():
