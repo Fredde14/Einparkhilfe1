@@ -30,7 +30,6 @@ class ParkingAI:
     def _load_yolo_model(self):
         try:
             from ultralytics import YOLO
-            # Erst yolov8n.pt (schnell & stabil auf Cloud), sonst yolov8m.pt
             for weights in ["yolov8n.pt", "yolov8m.pt"]:
                 try:
                     self.model = YOLO(weights)
@@ -78,7 +77,21 @@ class ParkingAI:
 
         try:
             import tensorflow as tf
-            self.keras_model = tf.keras.models.load_model(model_path, compile=False)
+
+            class FixedDepthwiseConv2D(tf.keras.layers.DepthwiseConv2D):
+                def __init__(self, **kwargs):
+                    kwargs.pop("groups", None)
+                    super().__init__(**kwargs)
+
+            try:
+                self.keras_model = tf.keras.models.load_model(model_path, compile=False)
+            except Exception:
+                self.keras_model = tf.keras.models.load_model(
+                    model_path,
+                    compile=False,
+                    custom_objects={"DepthwiseConv2D": FixedDepthwiseConv2D},
+                )
+
             self.keras_status = f"Keras .h5 aktiv ({len(self.keras_labels)} Klassen)"
         except Exception as e:
             self.keras_status = f"Keras-Fehler: {e} (HSV-Fallback)"
@@ -187,11 +200,9 @@ class ParkingAI:
 
         if self.model is not None:
             try:
-                # imgsz=1280 & conf=0.15 helfen, Autos auch auf großen/übersichtlichen Bildern zu finden
                 results = self.model(np.array(img_rgb), imgsz=1280, conf=0.15, verbose=False)
                 for box in results[0].boxes:
                     cls_id = int(box.cls[0])
-                    # 2 = car, 3 = motorcycle, 5 = bus, 7 = truck
                     if cls_id in [2, 3, 5, 7]:
                         x1, y1, x2, y2 = box.xyxy[0].tolist()
                         x1, y1 = max(0, int(x1)), max(0, int(y1))
