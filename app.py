@@ -137,7 +137,7 @@ st.markdown("""
         border-radius: 14px;
         padding: 20px;
         text-align: center;
-        margin-top: 10px;
+        margin-top: 12px;
     }
     div.stButton > button {
         background: linear-gradient(135deg, #2b6cb0 0%, #2c5282 100%);
@@ -171,6 +171,10 @@ if "uploader_key" not in st.session_state:
     st.session_state.uploader_key = 0
 if "active_step" not in st.session_state:
     st.session_state.active_step = 1
+if "left_car_idx" not in st.session_state:
+    st.session_state.left_car_idx = 0
+if "right_car_idx" not in st.session_state:
+    st.session_state.right_car_idx = 1
 
 st.markdown("""
 <div class="app-header">
@@ -232,8 +236,8 @@ if st.session_state.page == "home":
         st.markdown("### 💡 Ablauf")
         st.write("""
         1. **Home:** Maße einmalig einstellen.
-        2. **Funktionsbildschirm:** Foto (aus ca. 5 m Entfernung) hochladen & reale Parklücke angeben.
-        3. **Anleitung:** Interaktive Cockpit-Schritte anhand der erkannten Fahrzeugfarben abrufen.
+        2. **Funktionsbildschirm:** Foto (aus ca. 5 m Entfernung) hochladen, Lücke wählen & Ziel-Autos festlegen.
+        3. **Anleitung:** Interaktive Cockpit-Schritte passend zu den beiden gewählten Begrenzungsfahrzeugen abrufen.
         """)
         st.markdown('</div>', unsafe_allow_html=True)
 
@@ -249,6 +253,8 @@ elif st.session_state.page == "function":
         if st.button("🔄 Neues Manöver starten (Foto zurücksetzen)", width="stretch"):
             st.session_state.uploader_key += 1
             st.session_state.active_step = 1
+            st.session_state.left_car_idx = 0
+            st.session_state.right_car_idx = 1
             st.rerun()
 
     col_upload, col_result = st.columns([1, 1], gap="large")
@@ -282,15 +288,33 @@ elif st.session_state.page == "function":
         st.subheader("🔍 2. KI-Szenen- & Farbanalyse")
 
         if uploaded_file is not None:
+            # Erst-Scan, um alle erkannten Fahrzeuge zu sammeln
             with st.status("System analysiert Parkszene & Farben...", expanded=False) as status:
                 st.write("1. Normalisierung & Kalibrierung...")
-                time.sleep(0.2)
-                st.write("2. Fahrzeugrahmen & Ausschnitte werden per Teachable Machine ausgewertet...")
-                annotated_img, cars_count, detected_cars, active_model = model.analyze_scene(image)
+                time.sleep(0.15)
+                st.write("2. Fahrzeuge werden erkannt und farblich ausgewertet...")
+                _, cars_count, detected_cars, active_model = model.analyze_scene(image)
                 st.write("3. Trajektorie & Puffer berechnet.")
                 status.update(label="✅ Analyse abgeschlossen", state="complete", expanded=False)
 
-            st.image(annotated_img, caption=f"Erkannte Autos: {cars_count}", width="stretch")
+            # Indizes sicher auf die Anzahl erkannter Autos begrenzen
+            if cars_count >= 2:
+                default_left = min(st.session_state.left_car_idx, cars_count - 2)
+                default_right = min(max(st.session_state.right_car_idx, default_left + 1), cars_count - 1)
+                selected_pair = (default_left, default_right)
+            elif cars_count == 1:
+                selected_pair = (0,)
+            else:
+                selected_pair = ()
+
+            # Bild mit grüner Markierung der beiden ausgewählten Ziel-Autos neu zeichnen
+            annotated_img, _, _, active_model = model.analyze_scene(image, selected_indices=selected_pair)
+
+            st.image(
+                annotated_img,
+                caption=f"Erkannte Autos: {cars_count} | Grün markiert = ausgewählte Begrenzungsfahrzeuge",
+                width="stretch"
+            )
             st.caption(f"Systemstatus: {active_model}")
 
             if cars_count == 0:
@@ -329,21 +353,62 @@ elif st.session_state.page == "function":
             st.info("Bitte zuerst links ein Foto hochladen, um den Scan zu starten.")
         st.markdown('</div>', unsafe_allow_html=True)
 
+    # ==========================================================================
+    # 3. INTERAKTIVER COCKPIT-GUIDE (Auswahl der beiden Begrenzungsautos)
+    # ==========================================================================
     if uploaded_file is not None:
         st.markdown('<div class="custom-card">', unsafe_allow_html=True)
         st.subheader("🧭 3. Interaktiver Cockpit-Einpark-Guide")
 
-        guide_col1, guide_col2 = st.columns([0.9, 1.1], gap="large")
-
-        car1_label = detected_cars[0]["color_label"] if len(detected_cars) >= 1 else "Nicht erkannt"
-        car2_label = detected_cars[1]["color_label"] if len(detected_cars) >= 2 else "Nicht erkannt"
-        car1_adj = detected_cars[0]["color_adj"] if len(detected_cars) >= 1 else "vorderen"
-        car2_adj = detected_cars[1]["color_adj"] if len(detected_cars) >= 2 else "hinteren"
+        guide_col1, guide_col2 = st.columns([0.95, 1.05], gap="large")
 
         with guide_col1:
-            st.markdown("### 🎛️ Manöver-Steuerung")
-            st.write("Wähle den aktuellen Schritt während des Einparkens aus:")
+            st.markdown("### 🚗 Begrenzungsfahrzeuge auswählen")
+            if cars_count >= 2:
+                car_options = list(range(cars_count))
+                fmt_car = lambda idx: f"Auto #{detected_cars[idx]['num']} ({detected_cars[idx]['color_label']})"
 
+                left_idx = st.selectbox(
+                    "Linkes / Vorderes Begrenzungsauto:",
+                    options=car_options,
+                    index=selected_pair[0],
+                    format_func=fmt_car,
+                    key="sel_left_car"
+                )
+                right_idx = st.selectbox(
+                    "Rechtes / Hinteres Begrenzungsauto:",
+                    options=car_options,
+                    index=selected_pair[1],
+                    format_func=fmt_car,
+                    key="sel_right_car"
+                )
+
+                if left_idx == right_idx:
+                    st.warning("Bitte zwei unterschiedliche Autos auswählen, zwischen denen eingeparkt werden soll.")
+
+                st.session_state.left_car_idx = left_idx
+                st.session_state.right_car_idx = right_idx
+
+                car1 = detected_cars[left_idx]
+                car2 = detected_cars[right_idx]
+                car1_title = f"Auto #{car1['num']} ({car1['color_label']})"
+                car2_title = f"Auto #{car2['num']} ({car2['color_label']})"
+                car1_adj = car1["color_adj"]
+                car2_adj = car2["color_adj"]
+            elif cars_count == 1:
+                car1 = detected_cars[0]
+                st.info(f"Es wurde 1 Fahrzeug erkannt: **Auto #{car1['num']} ({car1['color_label']})**.")
+                car1_title = f"Auto #{car1['num']} ({car1['color_label']})"
+                car2_title = "Kein zweites Auto erkannt"
+                car1_adj = car1["color_adj"]
+                car2_adj = "hinteren"
+            else:
+                car1_title = "Nicht erkannt"
+                car2_title = "Nicht erkannt"
+                car1_adj = "vorderen"
+                car2_adj = "hinteren"
+
+            st.markdown("### 🎛️ Manöver-Steuerung")
             step_choice = st.radio(
                 "Aktiver Manöver-Schritt:",
                 options=[1, 2, 3, 4],
@@ -356,31 +421,31 @@ elif st.session_state.page == "function":
             st.markdown(f"""
             <div class="parking-sim-box">
                 <div style="font-weight: 800; color: #1a365d; font-size: 1.1rem; margin-bottom: 6px;">
-                    Erkannte Umgebungs-Farben
+                    Ausgewählte Begrenzungsfahrzeuge
                 </div>
                 <div style="font-size: 0.95rem; color: #2d3748; line-height: 1.6;">
-                    🚗 <b>Links / Vorne:</b> {car1_label}<br>
-                    🚗 <b>Rechts / Hinten:</b> {car2_label}<br>
+                    🟢 <b>Links / Vorne:</b> {car1_title}<br>
+                    🟢 <b>Rechts / Hinten:</b> {car2_title}<br>
                     🎯 <b>Modus:</b> {st.session_state.parking_type}
                 </div>
             </div>
             """, unsafe_allow_html=True)
 
         with guide_col2:
-            st.markdown("### 📋 Live-Anweisungen (Farbbasiert)")
+            st.markdown("### 📋 Live-Anweisungen (Zwischen den gewählten Autos)")
 
             if "Parallel" in st.session_state.parking_type:
                 steps_data = [
-                    ("1. Parallel ausrichten", f"Fahre langsam vor, bis dein Heck auf gleicher Höhe mit dem <b>{car1_adj} Fahrzeug</b> steht. Halte ca. 0,5 m Seitenabstand."),
+                    ("1. Parallel ausrichten", f"Fahre langsam vor, bis dein Heck auf gleicher Höhe mit dem <b>{car1_adj} Fahrzeug</b> ({car1_title}) steht. Halte ca. 0,5 m Seitenabstand."),
                     ("2. Voll einschlagen & zurücksetzen", "Lege den Rückwärtsgang ein, schlage das Lenkrad <b>voll nach rechts</b> ein und rolle langsam im 45°-Winkel in die Lücke."),
-                    ("3. Gegenlenken", f"Sobald deine Fahrzeugfront am Heck des <b>{car1_adj} Fahrzeugs</b> vorbei ist, lenke <b>voll nach links</b> ein."),
-                    ("4. Geradeziehen & Abstand prüfen", f"Rolle langsam weiter, bis du parallel zum Bordstein stehst und der Abstand zum <b>{car2_adj} Fahrzeug</b> optimal passt.")
+                    ("3. Gegenlenken", f"Sobald deine Fahrzeugfront am Heck des <b>{car1_adj} Fahrzeugs</b> ({car1_title}) vorbei ist, lenke <b>voll nach links</b> ein."),
+                    ("4. Geradeziehen & Abstand prüfen", f"Rolle langsam weiter, bis du parallel zum Bordstein stehst und der Abstand zum <b>{car2_adj} Fahrzeug</b> ({car2_title}) optimal passt.")
                 ]
             else:
                 steps_data = [
-                    ("1. Position vor der Lücke", f"Fahre im 90°-Winkel bis kurz hinter das <b>{car1_adj} Fahrzeug</b> vor, sodass dein Heck zur Lückenmitte zeigt."),
+                    ("1. Position vor der Lücke", f"Fahre im 90°-Winkel bis kurz hinter das <b>{car1_adj} Fahrzeug</b> ({car1_title}) vor, sodass dein Heck zur Lückenmitte zeigt."),
                     ("2. Rückwärts einlenken", "Rückwärtsgang einlegen, Lenkrad voll in Richtung Lücke einschlagen und langsam anrollen."),
-                    ("3. Fahrzeug zentrieren", f"Sobald du parallel neben dem <b>{car1_adj} Fahrzeug</b> stehst, Lenkrad komplett gerade stellen."),
+                    ("3. Fahrzeug zentrieren", f"Sobald du parallel neben dem <b>{car1_adj} Fahrzeug</b> ({car1_title}) stehst, Lenkrad komplett gerade stellen."),
                     ("4. Endposition erreichen", "Gerade zurücksetzen, bis die Fahrzeugfront bündig abschließt, und sichern.")
                 ]
 
