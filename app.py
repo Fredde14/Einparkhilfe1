@@ -159,4 +159,199 @@ st.markdown("""
         box-shadow: 0 6px 16px rgba(43, 108, 176, 0.4);
         transform: translateY(-1px);
     }
-    #MainMenu
+    #MainMenu {visibility: hidden;}
+    footer {visibility: hidden;}
+</style>
+""", unsafe_allow_html=True)
+
+# --- SESSION STATE INITIALISIERUNG ---
+if "page" not in st.session_state:
+    st.session_state.page = "home"
+if "car_length" not in st.session_state:
+    st.session_state.car_length = 4.5
+if "car_width" not in st.session_state:
+    st.session_state.car_width = 1.8
+if "parking_type" not in st.session_state:
+    st.session_state.parking_type = "Längseinparken (Parallel)"
+if "uploader_key" not in st.session_state:
+    st.session_state.uploader_key = 0
+if "active_step" not in st.session_state:
+    st.session_state.active_step = 1
+
+# --- APP HEADER & LOGO ---
+st.markdown("""
+<div class="app-header">
+    <div>
+        <h1>KI Parkassistent</h1>
+        <p>Smart Parking Guide & Precision Assistant</p>
+    </div>
+    <div class="app-logo-badge">
+        <span>🅿️</span> ParkAI Pro
+    </div>
+</div>
+""", unsafe_allow_html=True)
+
+model = load_parking_model()
+
+# ==============================================================================
+# 1. HOMEBILDSCHIRM (Fahrzeug- & Park-Einstellungen)
+# ==============================================================================
+if st.session_state.page == "home":
+    st.markdown('<div class="workflow-stepper"><span class="step-active">1. Fahrzeugdaten eingeben</span> <span class="step-inactive">→ 2. Foto & Maße → 3. Live-Anleitung</span></div>', unsafe_allow_html=True)
+    
+    col_main, col_preview = st.columns([1.2, 0.8], gap="large")
+    
+    with col_main:
+        st.markdown('<div class="custom-card">', unsafe_allow_html=True)
+        st.subheader("⚙️ Fahrzeug- & Park-Einstellungen")
+        st.write("Lege hier die Abmessungen deines Autos fest. Diese Daten bleiben für die gesamte Sitzung gespeichert.")
+        st.markdown("---")
+        
+        car_length = st.slider(
+            "📐 Autolänge (in Metern):",
+            min_value=2.5, max_value=6.0, value=float(st.session_state.car_length), step=0.1
+        )
+        car_width = st.slider(
+            "📐 Autobreite (in Metern):",
+            min_value=1.4, max_value=2.5, value=float(st.session_state.car_width), step=0.1
+        )
+        parking_type = st.selectbox(
+            "🅿️ Park-Typ:",
+            ["Längseinparken (Parallel)", "Querseinparken (Senkrecht)"],
+            index=0 if "Parallel" in st.session_state.parking_type else 1
+        )
+        
+        st.session_state.car_length = car_length
+        st.session_state.car_width = car_width
+        st.session_state.parking_type = parking_type
+        
+        st.markdown("<br>", unsafe_allow_html=True)
+        if st.button("🚀 EINPARKHILFE STARTEN", width="stretch"):
+            st.session_state.page = "function"
+            st.rerun()
+        st.markdown('</div>', unsafe_allow_html=True)
+
+    with col_preview:
+        st.markdown('<div class="custom-card">', unsafe_allow_html=True)
+        st.subheader("📋 System-Übersicht")
+        st.info(f"""
+        **Aktives Setup:**
+        * **Fahrzeuglänge:** `{car_length} m`
+        * **Fahrzeugbreite:** `{car_width} m`
+        * **Modus:** `{parking_type}`
+        """)
+        st.markdown("### 💡 Ablauf")
+        st.write("""
+        1. **Home:** Maße einmalig einstellen.
+        2. **Funktionsbildschirm:** Foto (aus ca. 5 m Entfernung) hochladen & reale Parklücke angeben.
+        3. **Anleitung:** Interaktive Cockpit-Schritte anhand der erkannten Fahrzeugfarben abrufen.
+        """)
+        st.markdown('</div>', unsafe_allow_html=True)
+
+# ==============================================================================
+# 2. & 3. FUNKTIONSBILDSCHIRM (Upload, Maße & Farb-Anweisungen)
+# ==============================================================================
+elif st.session_state.page == "function":
+    st.markdown('<div class="workflow-stepper"><span class="step-inactive">1. Fahrzeugdaten</span> → <span class="step-active">2. Foto & Maße → 3. Live-Anleitung</span></div>', unsafe_allow_html=True)
+    
+    nav_col1, nav_col2 = st.columns([1, 1])
+    with nav_col1:
+        if st.button("⬅️ Zurück zu den Fahrzeugeinstellungen", width="stretch"):
+            st.session_state.page = "home"
+            st.rerun()
+    with nav_col2:
+        if st.button("🔄 Neues Manöver starten (Foto zurücksetzen)", width="stretch"):
+            st.session_state.uploader_key += 1
+            st.session_state.active_step = 1
+            st.rerun()
+        
+    col_upload, col_result = st.columns([1, 1], gap="large")
+    
+    with col_upload:
+        st.markdown('<div class="custom-card">', unsafe_allow_html=True)
+        st.subheader("📸 1. Foto & Referenz-Eingabe")
+        st.info("📏 **Aufnahme-Protokoll:** Fotografiere die Parklücke idealerweise aus ca. **5 Metern Entfernung**, damit die KI die Autos und deren Farben optimal erfassen kann.")
+        
+        uploaded_file = st.file_uploader(
+            "Wähle eine Bilddatei aus...",
+            type=["jpg", "jpeg", "png"],
+            key=f"uploader_{st.session_state.uploader_key}"
+        )
+        
+        if uploaded_file is not None:
+            image = Image.open(uploaded_file)
+            
+            st.markdown("#### 📐 Gemessene / Geschätzte Lückenlänge")
+            manual_gap_size = st.slider(
+                "Länge der Parklücke in Metern:",
+                min_value=3.0, max_value=8.0, value=5.5, step=0.1,
+                help="Referenzwert der Lücke für die Puffer-Berechnung."
+            )
+        else:
+            manual_gap_size = 5.5
+            st.warning("Warte auf Foto-Upload...")
+        
+        st.markdown('</div>', unsafe_allow_html=True)
+        
+    with col_result:
+        st.markdown('<div class="custom-card">', unsafe_allow_html=True)
+        st.subheader("🔍 2. KI-Szenen- & Farbanalyse")
+        
+        if uploaded_file is not None:
+            with st.status("System analysiert Parkszene & Farben...", expanded=False) as status:
+                st.write("1. Normalisierung & Kalibrierung...")
+                time.sleep(0.2)
+                st.write("2. Fahrzeugrahmen & Ausschnitte werden per Teachable Machine ausgewertet...")
+                annotated_img, cars_count, detected_cars, active_model = model.analyze_scene(image)
+                st.write("3. Trajektorie & Puffer berechnet.")
+                status.update(label="✅ Analyse abgeschlossen", state="complete", expanded=False)
+                
+            st.image(
+                annotated_img,
+                caption=f"Erkannte Autos: {cars_count}",
+                width="stretch"
+            )
+            st.caption(f"Systemstatus: {active_model}")
+
+            if cars_count == 0:
+                st.warning(
+                    "Es wurden keine Autos erkannt. Prüfe das Foto (ca. 5 m Abstand, Fahrzeuge klar sichtbar) "
+                    "oder kontrolliere oben im Systemstatus, ob YOLOv8 geladen wurde."
+                )
+            
+            min_req = st.session_state.car_length + 0.8
+            buffer_space = max(0.0, manual_gap_size - st.session_state.car_length)
+            
+            st.markdown(f"""
+            <div class="metric-grid">
+                <div class="metric-box">
+                    <div class="metric-label">Dein Auto</div>
+                    <div class="metric-value">{st.session_state.car_length:.1f} m</div>
+                </div>
+                <div class="metric-box">
+                    <div class="metric-label">Parklücke</div>
+                    <div class="metric-value">{manual_gap_size:.1f} m</div>
+                </div>
+                <div class="metric-box">
+                    <div class="metric-label">Rangier-Puffer</div>
+                    <div class="metric-value">+{buffer_space:.1f} m</div>
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+            
+            if manual_gap_size >= min_req:
+                st.success(f"✅ **PASST KOMFORTABEL!** Du hast **{buffer_space:.1f} m** Sicherheits-Spielraum.")
+            elif manual_gap_size >= st.session_state.car_length + 0.3:
+                st.warning(f"⚠️ **ENGES MANÖVER!** Nur **{buffer_space:.1f} m** Spielraum – langsam einlenken.")
+            else:
+                st.error(f"❌ **ZU ENG!** Dein Fahrzeug benötigt mind. **{min_req:.1f} m**.")
+        else:
+            st.info("Bitte zuerst links ein Foto hochladen, um den Scan zu starten.")
+            
+        st.markdown('</div>', unsafe_allow_html=True)
+
+    # ==========================================================================
+    # 3. INTERAKTIVER COCKPIT-GUIDE (Mit dynamischen Autofarben)
+    # ==========================================================================
+    if uploaded_file is not None:
+        st.markdown('<div class="custom
