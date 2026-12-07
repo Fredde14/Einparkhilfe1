@@ -288,7 +288,6 @@ elif st.session_state.page == "function":
         st.subheader("🔍 2. KI-Szenen- & Farbanalyse")
 
         if uploaded_file is not None:
-            # Erst-Scan, um alle erkannten Fahrzeuge zu sammeln
             with st.status("System analysiert Parkszene & Farben...", expanded=False) as status:
                 st.write("1. Normalisierung & Kalibrierung...")
                 time.sleep(0.15)
@@ -297,7 +296,6 @@ elif st.session_state.page == "function":
                 st.write("3. Trajektorie & Puffer berechnet.")
                 status.update(label="✅ Analyse abgeschlossen", state="complete", expanded=False)
 
-            # Indizes sicher auf die Anzahl erkannter Autos begrenzen
             if cars_count >= 2:
                 default_left = min(st.session_state.left_car_idx, cars_count - 2)
                 default_right = min(max(st.session_state.right_car_idx, default_left + 1), cars_count - 1)
@@ -307,7 +305,6 @@ elif st.session_state.page == "function":
             else:
                 selected_pair = ()
 
-            # Bild mit grüner Markierung der beiden ausgewählten Ziel-Autos neu zeichnen
             annotated_img, _, _, active_model = model.analyze_scene(image, selected_indices=selected_pair)
 
             st.image(
@@ -353,9 +350,6 @@ elif st.session_state.page == "function":
             st.info("Bitte zuerst links ein Foto hochladen, um den Scan zu starten.")
         st.markdown('</div>', unsafe_allow_html=True)
 
-    # ==========================================================================
-    # 3. INTERAKTIVER COCKPIT-GUIDE (Auswahl der beiden Begrenzungsautos)
-    # ==========================================================================
     if uploaded_file is not None:
         st.markdown('<div class="custom-card">', unsafe_allow_html=True)
         st.subheader("🧭 3. Interaktiver Cockpit-Einpark-Guide")
@@ -395,6 +389,7 @@ elif st.session_state.page == "function":
                 car2_title = f"Auto #{car2['num']} ({car2['color_label']})"
                 car1_adj = car1["color_adj"]
                 car2_adj = car2["color_adj"]
+                target_zone_text = f"Zwischen <b>{car1_title}</b> und <b>{car2_title}</b>"
             elif cars_count == 1:
                 car1 = detected_cars[0]
                 st.info(f"Es wurde 1 Fahrzeug erkannt: **Auto #{car1['num']} ({car1['color_label']})**.")
@@ -402,11 +397,13 @@ elif st.session_state.page == "function":
                 car2_title = "Kein zweites Auto erkannt"
                 car1_adj = car1["color_adj"]
                 car2_adj = "hinteren"
+                target_zone_text = f"Nahe <b>{car1_title}</b> (zweites Begrenzungsauto fehlt)"
             else:
                 car1_title = "Nicht erkannt"
                 car2_title = "Nicht erkannt"
                 car1_adj = "vorderen"
                 car2_adj = "hinteren"
+                target_zone_text = "Kein Zielbereich erkannt"
 
             st.markdown("### 🎛️ Manöver-Steuerung")
             step_choice = st.radio(
@@ -418,12 +415,23 @@ elif st.session_state.page == "function":
             )
             st.session_state.active_step = step_choice
 
+            btn_prev, btn_next = st.columns([1, 1])
+            with btn_prev:
+                if st.button("⬅️ Schritt zurück", disabled=(st.session_state.active_step <= 1), width="stretch"):
+                    st.session_state.active_step = max(1, st.session_state.active_step - 1)
+                    st.rerun()
+            with btn_next:
+                if st.button("Nächster Schritt ➡️", disabled=(st.session_state.active_step >= 4), width="stretch"):
+                    st.session_state.active_step = min(4, st.session_state.active_step + 1)
+                    st.rerun()
+
             st.markdown(f"""
             <div class="parking-sim-box">
                 <div style="font-weight: 800; color: #1a365d; font-size: 1.1rem; margin-bottom: 6px;">
-                    Ausgewählte Begrenzungsfahrzeuge
+                    Zielbereich & Begrenzungsfahrzeuge
                 </div>
                 <div style="font-size: 0.95rem; color: #2d3748; line-height: 1.6;">
+                    📍 <b>Zielbereich:</b> {target_zone_text}<br>
                     🟢 <b>Links / Vorne:</b> {car1_title}<br>
                     🟢 <b>Rechts / Hinten:</b> {car2_title}<br>
                     🎯 <b>Modus:</b> {st.session_state.parking_type}
