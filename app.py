@@ -137,7 +137,7 @@ st.markdown("""
         border-radius: 14px;
         padding: 20px;
         text-align: center;
-        margin-top: 12px;
+        margin-top: 10px;
     }
     div.stButton > button {
         background: linear-gradient(135deg, #2b6cb0 0%, #2c5282 100%);
@@ -288,16 +288,14 @@ elif st.session_state.page == "function":
         st.subheader("🔍 2. KI-Szenen- & Farbanalyse")
 
         if uploaded_file is not None:
-            # Erst-Scan, um alle erkannten Fahrzeuge zu sammeln
             with st.status("System analysiert Parkszene & Farben...", expanded=False) as status:
                 st.write("1. Normalisierung & Kalibrierung...")
                 time.sleep(0.15)
                 st.write("2. Fahrzeuge werden erkannt und farblich ausgewertet...")
-                _, cars_count, detected_cars, active_model = model.analyze_scene(image)
+                _, cars_count, detected_cars, _ = model.analyze_scene(image)
                 st.write("3. Trajektorie & Puffer berechnet.")
                 status.update(label="✅ Analyse abgeschlossen", state="complete", expanded=False)
 
-            # Indizes sicher auf die Anzahl erkannter Autos begrenzen
             if cars_count >= 2:
                 default_left = min(st.session_state.left_car_idx, cars_count - 2)
                 default_right = min(max(st.session_state.right_car_idx, default_left + 1), cars_count - 1)
@@ -307,20 +305,17 @@ elif st.session_state.page == "function":
             else:
                 selected_pair = ()
 
-            # Bild mit grüner Markierung der beiden ausgewählten Ziel-Autos neu zeichnen
-            annotated_img, _, _, active_model = model.analyze_scene(image, selected_indices=selected_pair)
+            annotated_img, _, _, _ = model.analyze_scene(image, selected_indices=selected_pair)
 
             st.image(
                 annotated_img,
                 caption=f"Erkannte Autos: {cars_count} | Grün markiert = ausgewählte Begrenzungsfahrzeuge",
                 width="stretch"
             )
-            st.caption(f"Systemstatus: {active_model}")
 
             if cars_count == 0:
                 st.warning(
-                    "Es wurden keine Autos erkannt. Prüfe das Foto (ca. 5 m Abstand, Fahrzeuge klar sichtbar) "
-                    "oder kontrolliere oben im Systemstatus, ob YOLOv8 geladen wurde."
+                    "Es wurden keine Autos erkannt. Prüfe das Foto (ca. 5 m Abstand, Fahrzeuge klar sichtbar)."
                 )
 
             min_req = st.session_state.car_length + 0.8
@@ -353,9 +348,6 @@ elif st.session_state.page == "function":
             st.info("Bitte zuerst links ein Foto hochladen, um den Scan zu starten.")
         st.markdown('</div>', unsafe_allow_html=True)
 
-    # ==========================================================================
-    # 3. INTERAKTIVER COCKPIT-GUIDE (Auswahl der beiden Begrenzungsautos)
-    # ==========================================================================
     if uploaded_file is not None:
         st.markdown('<div class="custom-card">', unsafe_allow_html=True)
         st.subheader("🧭 3. Interaktiver Cockpit-Einpark-Guide")
